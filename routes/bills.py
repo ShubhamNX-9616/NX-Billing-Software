@@ -262,6 +262,7 @@ def create_bill():
         bill_date         = (body.get("bill_date")         or "").strip()
         payment_mode_type = (body.get("payment_mode_type") or "").strip()
         salesperson_name  = (body.get("salesperson_name")  or "").strip()
+        notes             = (body.get("notes") or "").strip()[:500]
         items             = body.get("items",    [])
         payments          = body.get("payments", [])
 
@@ -312,8 +313,8 @@ def create_bill():
                 customer_name_snapshot, customer_mobile_snapshot,
                 bill_date, subtotal, total_discount, final_total,
                 total_savings, advance_paid, remaining, salesperson_name, payment_mode_type,
-                round_off, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {IST_NOW})
+                round_off, notes, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {IST_NOW})
             """,
             (
                 bill_number, customer_id,
@@ -321,7 +322,7 @@ def create_bill():
                 totals["subtotal"], totals["total_discount"], totals["final_total"],
                 totals["total_savings"], advance_paid, remaining,
                 salesperson_name, stored_payment_mode,
-                totals["round_off"],
+                totals["round_off"], notes,
             ),
         )
         bill_id = bill_cursor.lastrowid
@@ -380,6 +381,7 @@ def create_bill():
             "advance_paid":             advance_paid,
             "remaining":                remaining,
             "salesperson_name":         salesperson_name,
+            "notes":                    notes,
             "payment_mode_type":        stored_payment_mode,
             "share_link":               f"/bill/share/{bill_number}",
             "loyalty_unlocked":         loyalty_unlocked,
@@ -411,6 +413,7 @@ def update_bill(bill_id):
         bill_date         = (body.get("bill_date")         or "").strip()
         payment_mode_type = (body.get("payment_mode_type") or "").strip()
         salesperson_name  = (body.get("salesperson_name")  or "").strip()
+        notes             = (body.get("notes") or "").strip()[:500]
         items             = body.get("items",    [])
         payments          = body.get("payments", [])
 
@@ -490,6 +493,7 @@ def update_bill(bill_id):
                 salesperson_name         = ?,
                 payment_mode_type        = ?,
                 round_off                = ?,
+                notes                    = ?,
                 updated_at               = {IST_NOW}
             WHERE id = ?
         """, (
@@ -497,7 +501,7 @@ def update_bill(bill_id):
             totals["subtotal"], totals["total_discount"], totals["final_total"],
             totals["total_savings"], advance_paid, remaining,
                 salesperson_name, stored_payment_mode,
-                totals["round_off"],
+                totals["round_off"], notes,
                 bill_id,
             ))
 
@@ -562,6 +566,7 @@ def update_bill(bill_id):
             "advance_paid":             advance_paid,
             "remaining":                remaining,
             "salesperson_name":         salesperson_name,
+            "notes":                    notes,
             "payment_mode_type":        stored_payment_mode,
             "loyalty_unlocked":         loyalty_unlocked,
         }), 200

@@ -626,6 +626,12 @@ def _m33_performance_indexes(conn):
     _create_perf_indexes(conn)
 
 
+def _m34_bills_notes(conn):
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(bills)").fetchall()}
+    if "notes" not in cols:
+        conn.execute("ALTER TABLE bills ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+
+
 MIGRATIONS = [
     (1,  _m01_baseline_schema),
     (2,  _m02_bills_extra_columns),
@@ -660,6 +666,7 @@ MIGRATIONS = [
     (31, _m31_inst_item_code),
     (32, _m32_tryon_photos),
     (33, _m33_performance_indexes),
+    (34, _m34_bills_notes),
 ]
 
 

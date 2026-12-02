@@ -151,6 +151,8 @@ const BILL_ID = parseInt(document.getElementById('bill-detail-root').dataset.bil
     document.getElementById('inv-bill-date').textContent = fmtDate(bill.bill_date) + (timeStr ? ', ' + timeStr : '');
     document.getElementById('inv-customer-name').textContent  = bill.customer_name_snapshot;
     document.getElementById('inv-customer-mobile').textContent = bill.customer_mobile_snapshot;
+    document.getElementById('inv-notes').textContent = bill.notes || '';
+    document.getElementById('inv-notes-row').style.display = bill.notes ? 'flex' : 'none';
 
     // Items table
     const tbody = document.getElementById('inv-items-body');

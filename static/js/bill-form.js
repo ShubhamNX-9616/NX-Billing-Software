@@ -224,6 +224,7 @@ function collectBillData() {
   const name   = document.getElementById('customer-name').value.trim();
   const date   = document.getElementById('bill-date').value;
   const salespersonName = document.getElementById('salesperson-name').value;
+  const notes  = document.getElementById('bill-notes').value.trim();
   const mode   = currentMode;
 
   const items = activeItemIds.map(id => ({
@@ -257,6 +258,7 @@ function collectBillData() {
 
   return { customer_name: name, customer_mobile: mobile, bill_date: date,
            salesperson_name: salespersonName,
+           notes,
            payment_mode_type: mode, items, payments,
            round_off:    roundOff,
            advance_paid: Math.max(0, advancePaid),
@@ -346,6 +348,7 @@ async function prefillEditForm() {
     document.getElementById('bill-number').value = bill.bill_number;
     document.getElementById('bill-date').value   = bill.bill_date;
     renderSalespersonOptions(bill.salesperson_name || 'Self');
+    document.getElementById('bill-notes').value = bill.notes || '';
 
     const bnEl = document.getElementById('edit-warning-bill-num');
     if (bnEl) bnEl.textContent = bill.bill_number;
