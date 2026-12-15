@@ -95,12 +95,6 @@ TAILORING_MONEY = tuple(
         (prefix + "items", ("amount",)),   # rate may carry 3 decimals: 966.666 x 3 = 2900
         (prefix + "payments", ("amount",)),
     ))
-MEASUREMENT_MONEY = (
-    ("m_orders", ("total", "cloth_balance", "advance", "balance")),
-    ("m_measurements", ("amount",)),
-    ("m_payments", ("amount",)),
-)
-
 
 def check_billing(conn):
     problems = []
@@ -174,28 +168,11 @@ def check_tailoring(conn):
     return problems
 
 
-def check_measurements(conn):
-    problems = []
-    problems += _date_problems(conn, "m_orders", "order_date", "Bad order date", required=True)
-    problems += _date_problems(conn, "m_orders", "trial_date", "Bad trial date", required=False)
-    problems += _date_problems(conn, "m_orders", "delivery_date", "Bad delivery date", required=False)
-    problems += _math_problems(
-        conn, "m_orders", "Balance does not match",
-        f"SELECT id, order_type, order_number, total, cloth_balance, advance, balance FROM m_orders "
-        f"WHERE ABS(balance - (total + cloth_balance - advance)) > {TOLERANCE}",
-        lambda r: f"{r['order_type']} #{r['order_number']}: expected "
-                  f"{round(r['total'] + r['cloth_balance'] - r['advance'], 2)}, balance is {r['balance']}")
-    for table, columns in MEASUREMENT_MONEY:
-        problems += _precision_problems(conn, table, columns)
-    return problems
-
-
-def run_checks(billing_path=None, tailoring_path=None, measurements_path=None):
+def run_checks(billing_path=None, tailoring_path=None):
     """Returns (problems, skipped). `skipped` lists databases that were not found."""
     problems, skipped = [], []
     for label, path, fn in (("billing.db", billing_path, check_billing),
-                            ("tailoring.db", tailoring_path, check_tailoring),
-                            ("measurements.db", measurements_path, check_measurements)):
+                            ("tailoring.db", tailoring_path, check_tailoring)):
         if not path or not os.path.exists(path):
             skipped.append(label)
             continue

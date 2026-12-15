@@ -42,8 +42,7 @@ def client(tmp_path, monkeypatch):
     app.teardown_appcontext(tdb.close_tailoring_db)
     app.template_filter("format_date")(lambda v: v or "")
     app.context_processor(lambda: {"sv": "t", "current_user": {"role": "admin", "is_admin": True, "is_tailor": False},
-                                   "server_today": "", "share_base_url": "", "tryon_url": "",
-                                   "measurements_enabled": False})
+                                   "server_today": "", "share_base_url": "", "tryon_url": ""})
     with app.test_client() as c:
         with c.session_transaction() as sess:
             sess["user_id"], sess["username"], sess["role"] = 1, "t", "admin"

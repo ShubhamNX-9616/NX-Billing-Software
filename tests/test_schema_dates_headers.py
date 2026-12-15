@@ -331,17 +331,13 @@ def test_date_helpers():
 @pytest.fixture
 def three_dbs(tmp_path, monkeypatch):
     import db.connection as conn_mod
-    import db.measurements as mdb
     import db.tailoring as tdb
     from db import init_db
-    paths = {"billing": str(tmp_path / "b.db"), "tailoring": str(tmp_path / "t.db"),
-             "measurements": str(tmp_path / "m.db")}
+    paths = {"billing": str(tmp_path / "b.db"), "tailoring": str(tmp_path / "t.db")}
     monkeypatch.setattr(conn_mod, "DB_PATH", paths["billing"])
     monkeypatch.setattr(tdb, "TAILORING_DB_PATH", paths["tailoring"])
-    monkeypatch.setattr(mdb, "MEASUREMENTS_DB_PATH", paths["measurements"])
     init_db()
     tdb.init_tailoring_db()
-    mdb.init_measurements_db()
     return paths
 
 
@@ -364,7 +360,7 @@ def test_data_check_is_clean_on_good_data(three_dbs):
     _add_bill(c, "SHN-0003/26-27", date="2026-11-02", total=300, paid=300, items=300)
     c.commit()
     c.close()
-    problems, skipped = run_checks(three_dbs["billing"], three_dbs["tailoring"], three_dbs["measurements"])
+    problems, skipped = run_checks(three_dbs["billing"], three_dbs["tailoring"])
     assert problems == [] and skipped == []
     assert "No problems found" in format_report(problems, skipped)
 
@@ -381,7 +377,7 @@ def test_data_check_accepts_early_bills_whose_round_off_was_never_stored(three_d
     _add_bill(c, "SHN-0021/26-27", total=500, paid=0, items=530, round_off=20)    # recorded round-off is 10 short
     c.commit()
     c.close()
-    problems, _ = run_checks(three_dbs["billing"], three_dbs["tailoring"], three_dbs["measurements"])
+    problems, _ = run_checks(three_dbs["billing"], three_dbs["tailoring"])
     flagged = sorted(p["detail"].split(":")[0] for p in problems if p["check"] == "Total does not match items")
     assert flagged == ["SHN-0020", "SHN-0021/26-27"]
 
@@ -407,7 +403,7 @@ def test_data_check_finds_bad_dates_and_money(three_dbs):
     c.commit()
     c.close()
 
-    problems, _ = run_checks(three_dbs["billing"], three_dbs["tailoring"], three_dbs["measurements"])
+    problems, _ = run_checks(three_dbs["billing"], three_dbs["tailoring"])
     by_check = {}
     for p in problems:
         by_check.setdefault((p["database"], p["table"], p["check"]), []).append(p)
@@ -430,7 +426,7 @@ def test_data_check_never_modifies_a_database(three_dbs):
     c.commit()
     c.close()
     before = {k: (os.path.getsize(p), os.path.getmtime(p)) for k, p in three_dbs.items()}
-    run_checks(three_dbs["billing"], three_dbs["tailoring"], three_dbs["measurements"])
+    run_checks(three_dbs["billing"], three_dbs["tailoring"])
     assert {k: (os.path.getsize(p), os.path.getmtime(p)) for k, p in three_dbs.items()} == before
     ro = open_readonly(three_dbs["billing"])
     with pytest.raises(sqlite3.OperationalError):
@@ -440,13 +436,13 @@ def test_data_check_never_modifies_a_database(three_dbs):
 
 def test_data_check_reports_missing_files_and_script_exit_codes(three_dbs, tmp_path):
     from services.data_check import format_report, run_checks
-    problems, skipped = run_checks(three_dbs["billing"], str(tmp_path / "nope.db"), None)
-    assert skipped == ["tailoring.db", "measurements.db"]
+    problems, skipped = run_checks(three_dbs["billing"], str(tmp_path / "nope.db"))
+    assert skipped == ["tailoring.db"]
     assert "Not checked" in format_report(problems, skipped)
 
     script = os.path.join(PROJECT_ROOT, "scripts", "check_data.py")
     args = [sys.executable, script, "--billing", three_dbs["billing"],
-            "--tailoring", three_dbs["tailoring"], "--measurements", three_dbs["measurements"]]
+            "--tailoring", three_dbs["tailoring"]]
     clean = subprocess.run(args, capture_output=True, text=True, cwd=PROJECT_ROOT)
     assert clean.returncode == 0 and "No problems found" in clean.stdout
     c = sqlite3.connect(three_dbs["billing"])

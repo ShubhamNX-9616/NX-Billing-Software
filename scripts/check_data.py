@@ -19,13 +19,12 @@ from services.data_check import format_report, run_checks  # noqa: E402
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Read-only check of billing / tailoring / measurements data.")
+    parser = argparse.ArgumentParser(description="Read-only check of billing / tailoring data.")
     parser.add_argument("--billing", default=os.path.join(ROOT, "billing.db"))
     parser.add_argument("--tailoring", default=os.path.join(ROOT, "tailoring.db"))
-    parser.add_argument("--measurements", default=os.path.join(ROOT, "measurements.db"))
     args = parser.parse_args()
 
-    problems, skipped = run_checks(args.billing, args.tailoring, args.measurements)
+    problems, skipped = run_checks(args.billing, args.tailoring)
     print(format_report(problems, skipped))
     return 1 if problems else 0
 

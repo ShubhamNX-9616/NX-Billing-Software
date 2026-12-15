@@ -22,9 +22,7 @@ from utils import money_float  # noqa: E402
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     import db.connection as conn_mod
-    import db.measurements as mdb
     import db.tailoring as tdb
-    import routes.measurements as mr
     import routes.tailoring as tr
     import routes.tailoring_suits as ts
     from db import close_db, init_db
@@ -36,22 +34,18 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(conn_mod, "DB_PATH", str(tmp_path / "billing_test.db"))
     monkeypatch.setattr(tdb, "TAILORING_DB_PATH", str(tmp_path / "tailoring_test.db"))
-    monkeypatch.setattr(mdb, "MEASUREMENTS_DB_PATH", str(tmp_path / "measurements_test.db"))
     monkeypatch.setattr(tr, "UPLOAD_DIR", str(tmp_path / "uploads"))
     monkeypatch.setattr(ts, "UPLOAD_DIR", str(tmp_path / "uploads"))
-    monkeypatch.setattr(mr, "UPLOAD_DIR", str(tmp_path / "uploads_m"))
     init_db()
     tdb.init_tailoring_db()
-    mdb.init_measurements_db()
 
     app = Flask(__name__, template_folder=os.path.join(PROJECT_ROOT, "templates"))
     app.secret_key = "test"
     for bp in (bills_bp, customers_bp, inst_bills_bp, inventory_bp, analytics_bp, tr.tailoring_api_bp,
-               ts.tailoring_suit_api_bp, mr.measurements_api_bp):
+               ts.tailoring_suit_api_bp):
         app.register_blueprint(bp, url_prefix="/api")
     app.teardown_appcontext(close_db)
     app.teardown_appcontext(tdb.close_tailoring_db)
-    app.teardown_appcontext(mdb.close_measurements_db)
     with app.test_client() as c:
         with c.session_transaction() as sess:
             sess["user_id"], sess["username"], sess["role"] = 1, "tester", "admin"
@@ -223,23 +217,6 @@ def test_inventory_prices_are_not_rounded(client):
     assert got["mrp"] == 333.333 and got["cost_price"] == 199.999
 
 
-def test_measurement_rate_keeps_its_decimals_and_the_amount_is_in_paise(client):
-    cust = client.post("/api/measurements/customers", json={"name": "A", "mobile": "9876543210"}).get_json()
-    order = client.post("/api/measurements/orders", json={
-        "customer_id": cust["id"], "advance": "100.005",
-        "items": [{"garment_type": "shirt", "rate": "966.666", "values": {"no_of_shirts": "3"}}]}).get_json()
-    item = order["items"][0]
-    assert item["rate"] == 966.666 and item["amount"] == 2900.0
-    assert order["advance"] == 100.01 and order["balance"] == 2799.99
-    # editing the garment keeps the same rule
-    upd = client.put(f"/api/measurements/{item['id']}",
-                     json={"values": {"no_of_shirts": "3"}, "rate": "966.666"}).get_json()
-    assert upd["rate"] == 966.666 and upd["amount"] == 2900.0
-    for bad in ("nan", "-1", "abc"):
-        assert client.put(f"/api/measurements/{item['id']}",
-                          json={"values": {}, "rate": bad}).status_code == 400
-
-
 # ---------------------------------------------------------------------------
 # The read-only check recognises the same rules
 # ---------------------------------------------------------------------------
@@ -255,7 +232,7 @@ def test_data_check_flags_amounts_with_fractions_of_a_paisa_but_not_rates(client
     t.execute("INSERT INTO tailoring_items (order_id, garment_type, qty, rate, amount) VALUES (?, 'Shirt', 3, 966.666, 2900)", (oid,))
     t.commit()
     t.close()
-    problems, _ = run_checks(DB_PATH, tdb.TAILORING_DB_PATH, None)
+    problems, _ = run_checks(DB_PATH, tdb.TAILORING_DB_PATH)
     flagged = {(p["table"], p["detail"].split(" =")[0]) for p in problems
                if p["check"] == "Amount with fractions of a paisa"}
     assert flagged == {("tailoring_orders", "advance"), ("tailoring_orders", "balance")}   # the rate is fine

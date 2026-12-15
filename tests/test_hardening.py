@@ -8,7 +8,7 @@
 - dates follow IST, not the server's clock
 - ?limit= / ?offset= paging on the bill lists
 
-Temp databases only; the real billing.db / tailoring.db / measurements.db are never touched.
+Temp databases only; the real billing.db / tailoring.db are never touched.
 """
 import logging
 import os
@@ -32,9 +32,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     import db.connection as conn_mod
-    import db.measurements as mdb
     import db.tailoring as tdb
-    import routes.measurements as mr
     import routes.tailoring as tr
     import routes.tailoring_suits as ts
     from db import close_db, init_db, seed_default_users
@@ -50,10 +48,8 @@ def app(tmp_path, monkeypatch):
 
     monkeypatch.setattr(conn_mod, "DB_PATH", str(tmp_path / "billing_test.db"))
     monkeypatch.setattr(tdb, "TAILORING_DB_PATH", str(tmp_path / "tailoring_test.db"))
-    monkeypatch.setattr(mdb, "MEASUREMENTS_DB_PATH", str(tmp_path / "measurements_test.db"))
     monkeypatch.setattr(tr, "UPLOAD_DIR", str(tmp_path / "uploads"))
     monkeypatch.setattr(ts, "UPLOAD_DIR", str(tmp_path / "uploads"))
-    monkeypatch.setattr(mr, "UPLOAD_DIR", str(tmp_path / "uploads_m"))
 
     flask_app = Flask(__name__, template_folder=os.path.join(PROJECT_ROOT, "templates"),
                       static_folder=os.path.join(PROJECT_ROOT, "static"))
@@ -63,16 +59,13 @@ def app(tmp_path, monkeypatch):
     init_db()
     seed_default_users(bcrypt)
     tdb.init_tailoring_db()
-    mdb.init_measurements_db()
 
     for bp in (auth_routes, bills_bp, inst_bills_bp, inventory_bp, loyalty_bp):
         flask_app.register_blueprint(bp, url_prefix="" if bp is auth_routes else "/api")
     flask_app.register_blueprint(tr.tailoring_api_bp, url_prefix="/api")
     flask_app.register_blueprint(ts.tailoring_suit_api_bp, url_prefix="/api")
-    flask_app.register_blueprint(mr.measurements_api_bp, url_prefix="/api")
     flask_app.teardown_appcontext(close_db)
     flask_app.teardown_appcontext(tdb.close_tailoring_db)
-    flask_app.teardown_appcontext(mdb.close_measurements_db)
     flask_app.before_request(check_session_valid)
     install_request_limits(flask_app, 1)
     install_error_handlers(flask_app)
@@ -476,19 +469,6 @@ def test_two_simultaneous_suit_payments_cannot_overpay(app, monkeypatch):
     out = _race(app, [("post", f"/api/tailoring/suits/orders/{order['id']}/payments", {"amount": 3500})] * 2)
     assert sorted(r.status_code for r in out) == [201, 400]
     assert c.get(f"/api/tailoring/suits/orders/{order['id']}").get_json()["balance"] == 0
-
-
-def test_two_simultaneous_measurement_payments_cannot_overpay(app, monkeypatch):
-    import routes.measurement_orders as mo
-    c = _login(app)
-    cust = c.post("/api/measurements/customers", json={"name": "A", "mobile": "9876543210"}).get_json()
-    order = c.post("/api/measurements/orders", json={
-        "customer_id": cust["id"], "items": [{"garment_type": "shirt", "rate": 500, "values": {}}]}).get_json()
-    monkeypatch.setattr(mo, "final_total", _slow(mo.final_total))
-    out = _race(app, [("post", f"/api/measurements/orders/{order['id']}/payments", {"amount": 500})] * 2)
-    assert sorted(r.status_code for r in out) == [201, 400]
-    got = c.get(f"/api/measurements/orders/{order['id']}").get_json()
-    assert got["advance"] == 500 and got["balance"] == 0 and len(got["payments"]) == 1
 
 
 def test_two_simultaneous_institution_payments_cannot_overpay(app, monkeypatch):
