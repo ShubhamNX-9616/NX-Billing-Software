@@ -13,6 +13,7 @@ from services.billing import (
     calculate_bill_totals,
     validate_payments,
     parse_advance,
+    derive_payment_mode,
     find_or_create_customer,
     remove_customer_if_unused,
     sync_bill_payments,
@@ -26,7 +27,6 @@ from services.loyalty import check_and_unlock_gifts
 bills_bp = Blueprint("bills", __name__)
 
 VALID_PAYMENT_MODES = {"Cash", "Card", "UPI", "Combination"}
-PENDING_PAYMENT_MODE = "Pending"
 
 
 def _run_loyalty_check(db, customer_id, bill_id):
@@ -299,7 +299,7 @@ def create_bill():
         validate_payments(payments, advance_paid)
         customer_id               = find_or_create_customer(db, customer_name, norm_mobile)
         bill_number               = generate_bill_number(db)
-        stored_payment_mode       = payment_mode_type or PENDING_PAYMENT_MODE
+        stored_payment_mode       = derive_payment_mode(payments, advance_paid, payment_mode_type)
 
         # Attach inventory_item_id from raw request to calculated items
         for raw, calc in zip(items, calculated_items):
@@ -453,7 +453,7 @@ def update_bill(bill_id):
         advance_paid, remaining = parse_advance(body.get("advance_paid"), totals["final_total"])
         validate_payments(payments, advance_paid)
         customer_id             = find_or_create_customer(db, customer_name, norm_mobile)
-        stored_payment_mode     = payment_mode_type or existing_bill["payment_mode_type"] or PENDING_PAYMENT_MODE
+        stored_payment_mode     = derive_payment_mode(payments, advance_paid, payment_mode_type or existing_bill["payment_mode_type"])
 
         # Attach inventory_item_id from raw request to calculated items
         for raw, calc in zip(items, calculated_items):
@@ -805,15 +805,21 @@ def record_payment(bill_id):
             "INSERT INTO bill_payments (bill_id, payment_method, amount, paid_at) VALUES (?, ?, ?, ?)",
             (bill_id, payment_method, amount, paid_date),
         )
+        stored = db.execute(
+            "SELECT payment_method, amount FROM bill_payments WHERE bill_id = ? ORDER BY id",
+            (bill_id,),
+        ).fetchall()
+        new_mode = derive_payment_mode(stored, new_advance)
         db.execute(
             f"""UPDATE bills
-               SET advance_paid = ?, remaining = ?,
+               SET advance_paid = ?, remaining = ?, payment_mode_type = ?,
                    updated_at = {IST_NOW}
                WHERE id = ?""",
-            (new_advance, new_remaining, bill_id),
+            (new_advance, new_remaining, new_mode, bill_id),
         )
         db.commit()
-        return jsonify({"success": True, "advance_paid": new_advance, "remaining": new_remaining}), 200
+        return jsonify({"success": True, "advance_paid": new_advance, "remaining": new_remaining,
+                        "payment_mode_type": new_mode}), 200
     except Exception as e:
         try:
             db.rollback()

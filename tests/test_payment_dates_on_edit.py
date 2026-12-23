@@ -212,3 +212,53 @@ def test_institution_cheque_method_is_handled(client):
     assert res.status_code == 200
     assert _rows(client, "institution_bill_payments", bill_id) == [
         ("Cheque", 200.0, None), ("Cheque", 100.0, "2026-11-10")]
+
+
+# ------------------------------------------------- payment_mode_type follows the money
+def _mode(client, bill_id):
+    from db import get_db
+    with client.application.app_context():
+        return get_db().execute(
+            "SELECT payment_mode_type FROM bills WHERE id = ?", (bill_id,)).fetchone()[0]
+
+
+def test_mode_is_derived_from_payments_on_create(client):
+    # The form says Cash but the money came in as UPI.
+    paid_upi = client.post("/api/bills", json=_bill_body(
+        1000, [{"payment_method": "UPI", "amount": 1000}])).get_json()["id"]
+    assert _mode(client, paid_upi) == "UPI"
+
+    split = client.post("/api/bills", json=_bill_body(
+        1000, [{"payment_method": "Cash", "amount": 400},
+               {"payment_method": "UPI", "amount": 600}])).get_json()["id"]
+    assert _mode(client, split) == "Combination"
+
+    # A zero-amount row (what the form sends for an unpaid bill) is not a payment.
+    unpaid = client.post("/api/bills", json=_bill_body(
+        0, [{"payment_method": "Cash", "amount": 0}])).get_json()["id"]
+    assert _mode(client, unpaid) == "Pending"
+
+
+def test_mode_follows_the_payments_on_edit(client):
+    bill_id = client.post("/api/bills", json=_bill_body(
+        1000, [{"payment_method": "Cash", "amount": 1000}])).get_json()["id"]
+    assert _mode(client, bill_id) == "Cash"
+
+    res = client.put(f"/api/bills/{bill_id}", json=_bill_body(
+        1000, [{"payment_method": "UPI", "amount": 1000}]))     # form still says Cash
+    assert res.status_code == 200
+    assert _mode(client, bill_id) == "UPI"
+
+
+def test_recording_dues_updates_the_mode(client):
+    bill_id = client.post("/api/bills", json=_bill_body(
+        0, [{"payment_method": "Cash", "amount": 0}])).get_json()["id"]
+    assert _mode(client, bill_id) == "Pending"
+
+    client.post(f"/api/bills/{bill_id}/record-payment",
+                json={"payment_method": "UPI", "amount": 400, "paid_date": "2026-11-10"})
+    assert _mode(client, bill_id) == "UPI"
+
+    client.post(f"/api/bills/{bill_id}/record-payment",
+                json={"payment_method": "Cash", "amount": 600, "paid_date": "2026-11-11"})
+    assert _mode(client, bill_id) == "Combination"

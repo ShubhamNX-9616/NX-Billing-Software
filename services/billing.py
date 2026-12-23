@@ -166,6 +166,27 @@ def validate_payments(payments, final_total):
         )
 
 
+def derive_payment_mode(payments, advance_paid, submitted_mode=""):
+    """The bill's payment_mode_type, worked out from the payments it holds.
+
+    The mode label used to be whatever the form's tab said, so it drifted from
+    the payment rows after an edit (a UPI bill still labelled Cash). Money
+    actually received decides it: nothing received is Pending, one method is
+    that method, several is Combination. With money received but no payment
+    rows to read it from, the submitted mode is all there is."""
+    methods = []
+    for p in payments or []:
+        if r2(finite_float(p["amount"])) > 0 and p["payment_method"] not in methods:
+            methods.append(p["payment_method"])
+    if len(methods) > 1:
+        return "Combination"
+    if methods:
+        return methods[0]
+    if advance_paid > 0 and submitted_mode:
+        return submitted_mode
+    return "Pending"
+
+
 def parse_advance(raw, final_total):
     """Parse advance_paid from raw input, validate, and return (advance_paid, remaining).
     Raises ValueError on invalid input."""
