@@ -89,3 +89,25 @@ def test_suggest_merges_without_duplicates(client):
     assert [(r["name"], r["mobile"]) for r in rows] == [
         ("Rao Billing", "9876500012"), ("Rao Suit", "9876500013"),
     ]
+
+
+def test_update_saved_name(client):
+    with client.application.app_context():
+        _billing_customer("Abcd efg", "9876500014")
+    with client.session_transaction() as s:
+        s["role"] = "staff"   # any logged-in user may correct a name
+
+    res = client.put("/api/customers/name",
+                     json={"mobile": "9876500014", "name": "  Abcd Efg "})
+    assert res.status_code == 200
+    data = client.get("/api/customers/search?mobile=9876500014").get_json()
+    assert data["customer"]["name"] == "Abcd Efg"
+
+
+def test_update_saved_name_rejects_blank_unknown_and_logged_out(client):
+    put = lambda body: client.put("/api/customers/name", json=body).status_code
+    assert put({"mobile": "9876500015", "name": " "}) == 400
+    assert put({"mobile": "9876500015", "name": "Nobody"}) == 404
+    with client.session_transaction() as s:
+        s.clear()
+    assert put({"mobile": "9876500015", "name": "Nobody"}) == 401

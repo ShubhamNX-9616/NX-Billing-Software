@@ -94,6 +94,28 @@ def suggest_customers():
         return server_error(e)
 
 
+@customers_bp.route("/customers/name", methods=["PUT"])
+@api_login_required
+def update_customer_name():
+    """Rename the saved customer with this mobile. Bills keep the name they
+    were saved with (customer_name_snapshot)."""
+    try:
+        body = request.get_json(silent=True) or {}
+        mobile = str(body.get("mobile") or "").strip()
+        name = str(body.get("name") or "").strip()
+        if not mobile or not name:
+            return jsonify({"error": "mobile and name are required"}), 400
+        db = get_db()
+        _, customer = get_customer_by_mobile(db, mobile)
+        if not customer:
+            return jsonify({"error": "Customer not found"}), 404
+        db.execute("UPDATE customers SET name = ? WHERE id = ?", (name, customer["id"]))
+        db.commit()
+        return jsonify({"name": name})
+    except Exception as e:
+        return server_error(e)
+
+
 @customers_bp.route("/customers/summary", methods=["GET"])
 @api_login_required
 def customer_summary():

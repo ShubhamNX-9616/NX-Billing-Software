@@ -81,6 +81,71 @@ function clearCustomerSummary() {
   if (el) { el.innerHTML = ''; el.style.display = 'none'; }
 }
 
+// ---- Saved customer name ----
+// A bill keeps its own copy of the name, so correcting it on the form leaves the
+// customer record as it was. When the two differ, offer to update the record.
+let savedCustomer = null;   // { mobile, name } as stored in billing
+
+function setSavedCustomer(mobile, customer) {
+  // Only billing records carry an id; tailoring-only matches have nothing to rename.
+  savedCustomer = customer && customer.id ? { mobile, name: customer.name } : null;
+  renderSavedNameHint();
+}
+
+async function loadSavedCustomer(mobile) {
+  if (!mobile) return;
+  try {
+    const res  = await fetch(`/api/customers/search?mobile=${encodeURIComponent(mobile)}`);
+    const data = await res.json();
+    setSavedCustomer(mobile, data.found ? data.customer : null);
+  } catch (_) {
+    setSavedCustomer(mobile, null);
+  }
+}
+
+function renderSavedNameHint() {
+  const hint = document.getElementById('saved-name-hint');
+  if (!hint) return;
+  const mobile = normalizeMobile(document.getElementById('customer-mobile').value.trim());
+  const name   = document.getElementById('customer-name').value.trim();
+  const differs = !!savedCustomer && savedCustomer.mobile === mobile
+                  && !!name && name !== savedCustomer.name;
+  document.getElementById('saved-name-text').textContent =
+    differs ? `Saved as "${savedCustomer.name}".` : '';
+  hint.style.display = differs ? '' : 'none';
+}
+
+async function updateSavedName() {
+  const name = document.getElementById('customer-name').value.trim();
+  if (!savedCustomer || !name) return;
+  const { mobile, name: oldName } = savedCustomer;
+  if (!confirm(`Change the saved name for ${mobile}\nfrom "${oldName}"\nto "${name}"?`)) return;
+
+  const btn = document.getElementById('btn-update-saved-name');
+  btn.disabled = true;
+  setError('name-error', '');
+  try {
+    const res  = await fetch('/api/customers/name', {
+      method:  'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ mobile, name }),
+    });
+    const result = await res.json();
+    if (!res.ok) { setError('name-error', result.error || 'Failed to update name.'); return; }
+    setSavedCustomer(mobile, { id: true, name: result.name });
+  } catch (err) {
+    setError('name-error', 'Network error: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function setupSavedNameHint() {
+  ['customer-name', 'customer-mobile'].forEach(id =>
+    document.getElementById(id).addEventListener('input', renderSavedNameHint));
+  document.getElementById('btn-update-saved-name').addEventListener('click', updateSavedName);
+}
+
 // ---- Mobile search ----
 function setupMobileSearch() {
   const input = document.getElementById('customer-mobile');
@@ -107,6 +172,7 @@ async function doMobileSearch() {
     const data = await res.json();
     if (data.found) {
       nameEl.value = data.customer.name;
+      setSavedCustomer(norm, data.customer);
       nameEl.style.transition = 'background 0.15s';
       nameEl.classList.add('field-flash');
       setTimeout(() => {
@@ -209,6 +275,7 @@ async function doNameSuggest() {
           '<span class="badge badge-success"><svg class="ico" aria-hidden="true"><use href="#i-check-circle"/></svg> Existing Customer</span>';
         hideNameSuggestions();
         fetchAndShowCustomerSummary(c.mobile);
+        loadSavedCustomer(c.mobile);
       });
       box.appendChild(item);
     });
@@ -357,6 +424,7 @@ async function prefillEditForm() {
     document.getElementById('customer-name').value   = bill.customer_name_snapshot;
     const statusEl = document.getElementById('customer-status');
     if (statusEl) statusEl.innerHTML = '<span class="badge badge-success"><svg class="ico" aria-hidden="true"><use href="#i-check-circle"/></svg> Existing Customer</span>';
+    loadSavedCustomer(bill.customer_mobile_snapshot);
 
     for (const item of bill.items) {
       addItemRow();
@@ -495,6 +563,7 @@ async function saveBill() {
 
     billSaved     = true;   // disable beforeunload guard
     postSaveDirty = false;  // everything on screen is now on the server
+    loadSavedCustomer(data.customer_mobile);  // the save may have just created the customer
 
     const loyaltyUnlocked = !!(result.loyalty_unlocked && result.loyalty_unlocked.length);
 
@@ -636,6 +705,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   setupMobileSearch();
   setupNameSearch();
+  setupSavedNameHint();
   setupPaymentTabs();
   window.addEventListener('resize', debounce(handleResponsiveItemsLayout, 150));
   lastIsMobile = isMobile();

@@ -291,8 +291,9 @@ def calculate_inst_items(items):
 
 def find_or_create_customer(db, customer_name, norm_mobile):
     """Return customer_id for norm_mobile, creating the customer if not found.
-    The customer's stored name is never overwritten here — edits go through
-    the customer management UI so bill-form typos don't corrupt the record."""
+    The customer's stored name is never overwritten here, so bill-form typos
+    don't corrupt the record. Renaming is a separate, confirmed action
+    (PUT /api/customers/name)."""
     existing = db.execute(
         "SELECT id FROM customers WHERE normalized_mobile = ?", (norm_mobile,)
     ).fetchone()

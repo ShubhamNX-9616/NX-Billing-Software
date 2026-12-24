@@ -46,6 +46,11 @@
              placeholder="Enter name or search…" autocomplete="off" />
       <div id="name-suggestions" style="display:none;position:absolute;z-index:200;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:0 4px 16px rgba(0,0,0,.15);width:100%;top:calc(100% + 2px);left:0;max-height:220px;overflow-y:auto;"></div>
       <div id="name-error" class="text-danger" style="font-size:12px;margin-top:4px;"></div>
+      <!-- Shown only when the typed name differs from the saved customer's -->
+      <div id="saved-name-hint" class="text-muted" style="display:none;font-size:12px;margin-top:4px;">
+        <span id="saved-name-text"></span>
+        <button type="button" id="btn-update-saved-name" class="btn btn-secondary btn-sm" style="margin-left:6px;">Update saved name</button>
+      </div>
     </div>
   </div>
   <div style="margin-top:16px;">
