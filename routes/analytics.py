@@ -69,6 +69,16 @@ def analytics_summary():
             ORDER BY bp.id DESC
         """, (today_str, today_str)).fetchall()
 
+        # Today's institution bills. They live in their own table and are only
+        # listed on the dashboard, not added to any of the sales figures.
+        inst_rows = db.execute("""
+            SELECT id, bill_number, company_name,
+                   ROUND(final_total, 2) AS total, ROUND(remaining, 2) AS remaining
+            FROM institution_bills
+            WHERE status != 'cancelled' AND bill_date = ?
+            ORDER BY id DESC
+        """, (today_str,)).fetchall()
+
         month_row = db.execute("""
             SELECT
                 ROUND(COALESCE(SUM(b.final_total), 0), 2) AS sales,
@@ -99,6 +109,7 @@ def analytics_summary():
             "today_card":        round(float(today_row["card"]  or 0), 2),
             "today_upi":         round(float(today_row["upi"]   or 0), 2),
             "today_due_payments": [dict(r) for r in due_rows],
+            "today_institution_bills": [dict(r) for r in inst_rows],
             "this_month_sales":  round(float(month_row["sales"] or 0), 2),
             "month_cash":        round(float(month_row["cash"]  or 0), 2),
             "month_card":        round(float(month_row["card"]  or 0), 2),
