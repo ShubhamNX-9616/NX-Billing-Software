@@ -632,7 +632,7 @@ def delete_bill(bill_id):
         begin_write(db)
 
         bill = db.execute(
-            "SELECT bill_number FROM bills WHERE id = ?", (bill_id,)
+            "SELECT bill_number, status FROM bills WHERE id = ?", (bill_id,)
         ).fetchone()
         if not bill:
             return jsonify({"error": "Bill not found"}), 404
@@ -644,12 +644,15 @@ def delete_bill(bill_id):
         deleted_num = int(m.group(1))
         bill_fy     = m.group(2)
 
-        inv_items = db.execute(
-            "SELECT inventory_item_id, quantity FROM bill_items WHERE bill_id = ? AND inventory_item_id IS NOT NULL",
-            (bill_id,),
-        ).fetchall()
-        for inv in inv_items:
-            restore_stock(db, inv["inventory_item_id"], inv["quantity"], bill_id, session.get("username"))
+        # A cancelled bill already gave its stock back; returning it again here
+        # would add the same cloth to inventory twice.
+        if bill["status"] != "cancelled":
+            inv_items = db.execute(
+                "SELECT inventory_item_id, quantity FROM bill_items WHERE bill_id = ? AND inventory_item_id IS NOT NULL",
+                (bill_id,),
+            ).fetchall()
+            for inv in inv_items:
+                restore_stock(db, inv["inventory_item_id"], inv["quantity"], bill_id, session.get("username"))
 
         # A loyalty gift remembers which bill unlocked it (foreign key). Deleting
         # that bill used to fail with "FOREIGN KEY constraint failed". The gift

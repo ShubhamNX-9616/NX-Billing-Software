@@ -146,6 +146,19 @@ def _make_item(client, stock=10):
     return r.get_json()["id"]
 
 
+@pytest.mark.parametrize("cancel_first", [False, True])
+def test_deleting_a_bill_returns_its_stock_once(app, cancel_first):
+    c = _login(app)
+    item = _make_item(c, 10)
+    body = _bill_body()
+    body["items"][0].update(quantity=4, inventory_item_id=item)
+    bill = c.post("/api/bills", json=body).get_json()
+    if cancel_first:
+        assert c.put(f"/api/bills/{bill['id']}/cancel").status_code == 200
+    assert c.delete(f"/api/bills/{bill['id']}").status_code == 200
+    assert _stock(item) == 10
+
+
 def test_editing_a_cancelled_bill_leaves_stock_alone(app):
     c = _login(app)
     item = _make_item(c, 10)
