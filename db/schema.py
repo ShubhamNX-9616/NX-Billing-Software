@@ -632,6 +632,20 @@ def _m34_bills_notes(conn):
         conn.execute("ALTER TABLE bills ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
 
 
+def _m35_inst_stock_deduction(conn):
+    """Institution bills deduct inventory. `stock_tracked` marks bills saved since
+    then: older ones never took stock, so editing one must not take or return any.
+    `inventory_item_id` is the stock row a line was deducted from (NULL = none)."""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(institution_bills)").fetchall()}
+    if "stock_tracked" not in cols:
+        conn.execute(
+            "ALTER TABLE institution_bills ADD COLUMN stock_tracked INTEGER NOT NULL DEFAULT 0"
+        )
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(institution_bill_items)").fetchall()}
+    if "inventory_item_id" not in cols:
+        conn.execute("ALTER TABLE institution_bill_items ADD COLUMN inventory_item_id INTEGER")
+
+
 MIGRATIONS = [
     (1,  _m01_baseline_schema),
     (2,  _m02_bills_extra_columns),
@@ -667,6 +681,7 @@ MIGRATIONS = [
     (32, _m32_tryon_photos),
     (33, _m33_performance_indexes),
     (34, _m34_bills_notes),
+    (35, _m35_inst_stock_deduction),
 ]
 
 

@@ -6,7 +6,7 @@ from db.connection import IST_NOW
 _CIPHER = 'RAYMONDSUI'
 
 
-def deduct_stock(db, inventory_item_id, quantity, bill_id, created_by=None):
+def deduct_stock(db, inventory_item_id, quantity, bill_id, created_by=None, reference_type="bill"):
     item = db.execute(
         "SELECT current_stock FROM inventory_items WHERE id = ?", (inventory_item_id,)
     ).fetchone()
@@ -20,12 +20,12 @@ def deduct_stock(db, inventory_item_id, quantity, bill_id, created_by=None):
     db.execute(
         """INSERT INTO inventory_transactions
            (item_id, txn_type, quantity, reference_type, reference_id, created_by)
-           VALUES (?, 'sale', ?, 'bill', ?, ?)""",
-        (inventory_item_id, -quantity, bill_id, created_by),
+           VALUES (?, 'sale', ?, ?, ?, ?)""",
+        (inventory_item_id, -quantity, reference_type, bill_id, created_by),
     )
 
 
-def restore_stock(db, inventory_item_id, quantity, bill_id, created_by=None):
+def restore_stock(db, inventory_item_id, quantity, bill_id, created_by=None, reference_type="bill"):
     item = db.execute(
         "SELECT current_stock FROM inventory_items WHERE id = ?", (inventory_item_id,)
     ).fetchone()
@@ -39,8 +39,8 @@ def restore_stock(db, inventory_item_id, quantity, bill_id, created_by=None):
     db.execute(
         """INSERT INTO inventory_transactions
            (item_id, txn_type, quantity, reference_type, reference_id, created_by)
-           VALUES (?, 'sale_reversal', ?, 'bill', ?, ?)""",
-        (inventory_item_id, quantity, bill_id, created_by),
+           VALUES (?, 'sale_reversal', ?, ?, ?, ?)""",
+        (inventory_item_id, quantity, reference_type, bill_id, created_by),
     )
 
 
@@ -95,16 +95,16 @@ def adjust_stock(db, item_id, quantity, notes, username):
     return new_stock
 
 
-def apply_inventory_diff(db, old_qty_map, new_qty_map, bill_id, username):
+def apply_inventory_diff(db, old_qty_map, new_qty_map, bill_id, username, reference_type="bill"):
     """Apply net stock changes when a bill's items are updated."""
     for inv_id in set(old_qty_map) | set(new_qty_map):
         old_qty = r2(old_qty_map.get(inv_id, 0))
         new_qty = r2(new_qty_map.get(inv_id, 0))
         diff = r2(new_qty - old_qty)
         if diff > 0:
-            deduct_stock(db, inv_id, diff, bill_id, username)
+            deduct_stock(db, inv_id, diff, bill_id, username, reference_type)
         elif diff < 0:
-            restore_stock(db, inv_id, -diff, bill_id, username)
+            restore_stock(db, inv_id, -diff, bill_id, username, reference_type)
 
 
 def find_item_by_code(db, item_code):

@@ -1,11 +1,12 @@
 ﻿import re
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, session
 from db import get_db, generate_inst_bill_number, current_fy, IST_NOW
 from services.auth import api_login_required, api_admin_required
 from services.errors import server_error
 from db.connection import begin_write
 from services.paging import page_args, page_sql, paged_json
-from utils import money_float, valid_iso_date
+from services.inventory import apply_inventory_diff, find_item_by_code
+from utils import money_float, r2, valid_iso_date
 from services.billing import (
     calculate_inst_items, parse_inst_advance, parse_inst_advance_percent,
     parse_inst_round_off, apply_payment, validate_inst_payments,
@@ -15,6 +16,45 @@ from services.billing import (
 inst_bills_bp = Blueprint("institution_bills", __name__)
 
 VALID_INST_PAYMENT_MODES = {"Cash", "Card", "UPI", "Cheque", "NEFT", "Combination"}
+
+
+def _link_inventory(db, items, known=None):
+    """Set each item's inventory_item_id from its typed code (None if no code or
+    no match). `known` maps codes already on the bill to their stock row, so an
+    edit keeps the link even if the code was since changed in Inventory."""
+    known = known or {}
+    for item in items:
+        code = item["item_code"]
+        inv_id = known.get(code.upper())
+        if code and not inv_id:
+            found = find_item_by_code(db, code)
+            inv_id = found["id"] if found else None
+        item["inventory_item_id"] = inv_id
+
+
+def _stock_used(items):
+    """{inventory_item_id: quantity} taken from stock: quantity per piece x pieces."""
+    used = {}
+    for item in items:
+        inv_id = item["inventory_item_id"]
+        qty = r2(item["quantity_per_pc"] * item["no_of_pcs"])
+        if inv_id and qty > 0:
+            used[inv_id] = r2(used.get(inv_id, 0) + qty)
+    return used
+
+
+def _bill_items(db, bill_id):
+    return db.execute(
+        "SELECT item_code, quantity_per_pc, no_of_pcs, inventory_item_id "
+        "FROM institution_bill_items WHERE bill_id = ?",
+        (bill_id,),
+    ).fetchall()
+
+
+def _move_stock(db, bill_id, old_used, new_used):
+    apply_inventory_diff(
+        db, old_used, new_used, bill_id, session.get("username"), "institution_bill"
+    )
 
 
 @inst_bills_bp.route("/institution-bills", methods=["POST"])
@@ -64,8 +104,8 @@ def create_institution_bill():
             INSERT INTO institution_bills (
                 bill_number, company_name, company_address, company_gst_number, contact_person_name, contact_person_mobile,
                 bill_date, subtotal, round_off, final_total, advance_paid, remaining, advance_percent,
-                payment_mode_type, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {IST_NOW})
+                payment_mode_type, stock_tracked, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, {IST_NOW})
             """,
             (bill_number, company_name, company_address, company_gst_number, contact_person_name, contact_person_mobile,
              bill_date, subtotal, round_off, final_total, advance_paid, remaining, advance_percent,
@@ -73,17 +113,22 @@ def create_institution_bill():
         )
         bill_id = cursor.lastrowid
 
+        _link_inventory(db, calc_items)
         db.executemany(
             """
             INSERT INTO institution_bill_items
                 (bill_id, cloth_type, company_name, quality_number, item_code,
-                 quantity_per_pc, rate_per_m, no_of_pcs, stitching_per_unit, total)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 quantity_per_pc, rate_per_m, no_of_pcs, stitching_per_unit, total,
+                 inventory_item_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [(bill_id, i["cloth_type"], i["company_name"], i["quality_number"], i["item_code"],
-              i["quantity_per_pc"], i["rate_per_m"], i["no_of_pcs"], i["stitching_per_unit"], i["total"])
+              i["quantity_per_pc"], i["rate_per_m"], i["no_of_pcs"], i["stitching_per_unit"], i["total"],
+              i["inventory_item_id"])
              for i in calc_items],
         )
+        # Like regular bills: a shortfall never blocks the sale.
+        _move_stock(db, bill_id, {}, _stock_used(calc_items))
 
         if payments:
             db.executemany(
@@ -220,7 +265,9 @@ def get_institution_bill(bill_id):
 def update_institution_bill(bill_id):
     db = get_db()
     begin_write(db)
-    existing = db.execute("SELECT id, status FROM institution_bills WHERE id = ?", (bill_id,)).fetchone()
+    existing = db.execute(
+        "SELECT id, status, stock_tracked FROM institution_bills WHERE id = ?", (bill_id,)
+    ).fetchone()
     if not existing:
         return jsonify({"error": "Bill not found"}), 404
     if existing["status"] == "cancelled":
@@ -271,17 +318,30 @@ def update_institution_bill(bill_id):
              bill_date, subtotal, round_off, final_total,
              advance_paid, remaining, advance_percent, stored_mode, bill_id),
         )
+        old_items = _bill_items(db, bill_id)
+        if existing["stock_tracked"]:
+            _link_inventory(db, calc_items, {
+                i["item_code"].upper(): i["inventory_item_id"]
+                for i in old_items if i["inventory_item_id"]
+            })
+        else:
+            # Saved before stock was deducted: leave inventory alone.
+            for item in calc_items:
+                item["inventory_item_id"] = None
         db.execute("DELETE FROM institution_bill_items    WHERE bill_id = ?", (bill_id,))
 
         db.executemany(
             """INSERT INTO institution_bill_items
                (bill_id, cloth_type, company_name, quality_number, item_code,
-                quantity_per_pc, rate_per_m, no_of_pcs, stitching_per_unit, total)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                quantity_per_pc, rate_per_m, no_of_pcs, stitching_per_unit, total,
+                inventory_item_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [(bill_id, i["cloth_type"], i["company_name"], i["quality_number"], i["item_code"],
-              i["quantity_per_pc"], i["rate_per_m"], i["no_of_pcs"], i["stitching_per_unit"], i["total"])
+              i["quantity_per_pc"], i["rate_per_m"], i["no_of_pcs"], i["stitching_per_unit"], i["total"],
+              i["inventory_item_id"])
              for i in calc_items],
         )
+        _move_stock(db, bill_id, _stock_used(old_items), _stock_used(calc_items))
         # Reconcile rather than delete + re-insert, so payments received on
         # different days keep their own dates through an edit.
         sync_bill_payments(db, "institution_bill_payments", bill_id, payments)
@@ -323,6 +383,7 @@ def cancel_institution_bill(bill_id):
             f"UPDATE institution_bills SET status = 'cancelled', updated_at = {IST_NOW} WHERE id = ?",
             (bill_id,),
         )
+        _move_stock(db, bill_id, _stock_used(_bill_items(db, bill_id)), {})
         db.commit()
         return jsonify({"success": True}), 200
     except Exception as e:
@@ -349,6 +410,7 @@ def restore_institution_bill(bill_id):
             f"UPDATE institution_bills SET status = 'active', updated_at = {IST_NOW} WHERE id = ?",
             (bill_id,),
         )
+        _move_stock(db, bill_id, {}, _stock_used(_bill_items(db, bill_id)))
         db.commit()
         return jsonify({"success": True}), 200
     except Exception as e:
@@ -366,7 +428,7 @@ def delete_institution_bill(bill_id):
     try:
         db = get_db()
         begin_write(db)
-        bill = db.execute("SELECT bill_number FROM institution_bills WHERE id = ?", (bill_id,)).fetchone()
+        bill = db.execute("SELECT bill_number, status FROM institution_bills WHERE id = ?", (bill_id,)).fetchone()
         if not bill:
             return jsonify({"error": "Bill not found"}), 404
 
@@ -376,6 +438,10 @@ def delete_institution_bill(bill_id):
             return jsonify({"error": "Unexpected bill_number format"}), 500
         deleted_num = int(m.group(1))
         bill_fy     = m.group(2)
+
+        # A cancelled bill has already given its stock back.
+        if bill["status"] != "cancelled":
+            _move_stock(db, bill_id, _stock_used(_bill_items(db, bill_id)), {})
 
         db.execute("DELETE FROM institution_bill_items    WHERE bill_id = ?", (bill_id,))
         db.execute("DELETE FROM institution_bill_payments WHERE bill_id = ?", (bill_id,))

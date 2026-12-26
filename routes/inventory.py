@@ -546,9 +546,11 @@ def adjust_item(item_id):
 def get_item_transactions(item_id):
     db = get_db()
     rows = db.execute(
-        """SELECT t.*, b.bill_number
+        """SELECT t.*, COALESCE(b.bill_number, ib.bill_number) AS bill_number
            FROM inventory_transactions t
            LEFT JOIN bills b ON b.id = t.reference_id AND t.reference_type = 'bill'
+           LEFT JOIN institution_bills ib
+                  ON ib.id = t.reference_id AND t.reference_type = 'institution_bill'
            WHERE t.item_id = ?
            ORDER BY t.created_at DESC""",
         (item_id,),
